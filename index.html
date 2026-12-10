@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song Maker – Clone</title>
+<style>
+  :root{
+    --bg:#f5f5f5; --panel:#fff; --text:#3c4043; --accent:#4285f4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Google Sans',Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);
+       display:flex;flex-direction:column;min-height:100vh}
+  header{padding:14px 24px;display:flex;align-items:center;gap:12px;background:#fff;border-bottom:1px solid #ddd}
+  header h1{font-size:20px;margin:0;font-weight:500}
+  main{flex:1;display:flex;flex-direction:column;align-items:center;padding:20px;gap:14px}
+  .wrap{width:100%;max-width:1000px}
+  #gridBox{background:var(--panel);border-radius:12px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  canvas{width:100%;display:block;border-radius:6px;cursor:pointer;touch-action:none}
+  #melodyCanvas{height:360px}
+  #drumCanvas{height:140px;margin-top:8px}
+  .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;
+            background:var(--panel);border-radius:12px;padding:12px 16px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .group{display:flex;flex-direction:column;gap:4px;font-size:12px;min-width:110px}
+  .group label{font-weight:500;text-transform:uppercase;letter-spacing:.5px;color:#5f6368}
+  .group .val{font-size:14px;color:var(--text)}
+  input[type=range]{width:140px;accent-color:var(--accent)}
+  select{padding:6px;border-radius:6px;border:1px solid #ccc;font-size:14px;background:#fff}
+  button{font-family:inherit;cursor:pointer;border:none;border-radius:20px;padding:9px 18px;font-size:14px;
+         background:#e8f0fe;color:var(--accent);font-weight:500;transition:background .15s}
+  button:hover{background:#d2e3fc}
+  button.primary{background:var(--accent);color:#fff}
+  button.primary:hover{background:#3b78e7}
+  .playbtn{width:56px;height:56px;border-radius:50%;padding:0;font-size:22px;display:flex;align-items:center;justify-content:center}
+  .instrRow{display:flex;gap:10px;flex-wrap:wrap}
+  .instrBtn{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #ccc;color:var(--text);border-radius:12px}
+  .instrBtn:hover{background:#f1f3f4}
+  .instrBtn .ico{font-size:20px}
+  .instrBtn small{display:block;color:#80868b;font-size:11px;text-align:left}
+  .instrBtn b{display:block;text-align:left;font-weight:500}
+  footer{text-align:center;font-size:12px;color:#80868b;padding:12px}
+</style>
+</head>
+<body>
+<header>
+  <span style="font-size:24px">🎹</span>
+  <h1>Song Maker</h1>
+</header>
+
+<main>
+  <div class="wrap" id="gridBox">
+    <canvas id="melodyCanvas"></canvas>
+    <canvas id="drumCanvas"></canvas>
+  </div>
+
+  <div class="wrap controls">
+    <button id="playBtn" class="primary playbtn" title="Lecture / Pause">▶</button>
+
+    <div class="instrRow">
+      <button id="instrBtn" class="instrBtn">
+        <span class="ico" id="instrIco">🎹</span>
+        <span><small>Instrument</small><b id="instrName">Piano</b></span>
+      </button>
+      <button id="percBtn" class="instrBtn">
+        <span class="ico" id="percIco">🥁</span>
+        <span><small>Percussion</small><b id="percName">Électronique</b></span>
+      </button>
+    </div>
+
+    <div class="group">
+      <label>Tempo : <span class="val" id="tempoVal">120</span></label>
+      <input type="range" id="tempo" min="40" max="240" value="120">
+    </div>
+
+    <div class="group">
+      <label>Mesures</label>
+      <select id="bars"></select>
+    </div>
+
+    <div class="group">
+      <label>Temps par mesure</label>
+      <select id="beats"></select>
+    </div>
+
+    <div class="group">
+      <label>Division</label>
+      <select id="split"></select>
+    </div>
+
+    <div class="group">
+      <label>Gamme</label>
+      <select id="scale"></select>
+    </div>
+
+    <div class="group">
+      <label>Tonique</label>
+      <select id="root"></select>
+    </div>
+
+    <div class="group">
+      <label>Octaves</label>
+      <select id="octaves"></select>
+    </div>
+
+    <button id="clearBtn">Effacer</button>
+  </div>
+</main>
+<footer>Clone éducatif inspiré de Chrome Music Lab – Song Maker</footer>
+
+<script>
+/* =====================================================================
+   REGISTRES DE SONS  (pour ajouter des sons : ajouter une entrée ici)
+   ===================================================================== */
+const ctx = new (window.AudioContext || window.webkitAudioContext)();
+const master = ctx.createGain(); master.gain.value = 0.7; master.connect(ctx.destination);
+
+function noiseBuffer(){
+  const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = b.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  return b;
+}
+const NOISE = noiseBuffer();
+
+/* Instruments mélodiques : play(freq, time, dur) */
+const INSTRUMENTS = {
+  piano:{ name:'Piano', icon:'🎹', play(f,t,d){
+      const o=ctx.createOscillator(), o2=ctx.createOscillator(), g=ctx.createGain();
+      o.type='triangle'; o2.type='sine'; o.frequency.value=f; o2.frequency.value=f*2;
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.5,t+.005);
+      g.gain.exponentialRampToValueAtTime(.001,t+Math.max(d,.6)+.4);
+      o.connect(g); o2.connect(g); g.connect(master);
+      o.start(t); o2.start(t); o.stop(t+d+1.1); o2.stop(t+d+1.1);
+  }},
+  marimba:{ name:'Marimba', icon:'🪵', play(f,t,d){
+      const o=ctx.createOscillator(), o2=ctx.createOscillator(), g=ctx.createGain();
+      o.type='sine'; o2.type='sine'; o.frequency.value=f; o2.frequency.value=f*4;
+      g.gain.setValueAtTime(.6,t); g.gain.exponentialRampToValueAtTime(.001,t+.45);
+      o.connect(g); o2.connect(g); g.connect(master);
+      o.start(t); o2.start(t); o.stop(t+.5); o2.stop(t+.5);
+  }},
+  strings:{ name:'Cordes', icon:'🎻', play(f,t,d){
+      const g=ctx.createGain(), filt=ctx.createBiquadFilter();
+      filt.type='lowpass'; filt.frequency.value=2200;
+      [-6,6].forEach(det=>{
+        const o=ctx.createOscillator(); o.type='sawtooth'; o.frequency.value=f; o.detune.value=det;
+        o.connect(filt); o.start(t); o.stop(t+d+.4);
+      });
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.25,t+.08);
+      g.gain.setValueAtTime(.25,t+d); g.gain.linearRampToValueAtTime(0,t+d+.3);
+      filt.connect(g); g.connect(master);
+  }},
+  woodwind:{ name:'Bois', icon:'🎷', play(f,t,d){
+      const o=ctx.createOscillator(), g=ctx.createGain(), lfo=ctx.createOscillator(), lg=ctx.createGain();
+      o.type='square'; o.frequency.value=f;
+      const filt=ctx.createBiquadFilter(); filt.type='lowpass'; filt.frequency.value=1400;
+      lfo.frequency.value=5; lg.gain.value=f*.008; lfo.connect(lg); lg.connect(o.frequency);
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.22,t+.05);
+      g.gain.setValueAtTime(.22,t+d); g.gain.linearRampToValueAtTime(0,t+d+.15);
+      o.connect(filt); filt.connect(g); g.connect(master);
+      o.start(t); lfo.start(t); o.stop(t+d+.2); lfo.stop(t+d+.2);
+  }},
+  synth:{ name:'Synthé', icon:'🎛️', play(f,t,d){
+      const o=ctx.createOscillator(), g=ctx.createGain();
+      o.type='sawtooth'; o.frequency.value=f;
+      const filt=ctx.createBiquadFilter(); filt.type='lowpass';
+      filt.frequency.setValueAtTime(3000,t); filt.frequency.exponentialRampToValueAtTime(500,t+d+.2);
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.3,t+.01);
+      g.gain.setValueAtTime(.3,t+d); g.gain.linearRampToValueAtTime(0,t+d+.2);
+      o.connect(filt); filt.connect(g); g.connect(master);
+      o.start(t); o.stop(t+d+.25);
+  }},
+};
+
+/* Percussions : chaque kit = { name, icon, sounds:[8 fonctions play(t)] }
+   Rangées de haut en bas : voir DRUM_ROWS */
+const DRUM_ROWS = ['Grosse caisse','Caisse claire','Charleston','Charley ouvert','Tom aigu','Tom grave','Clap','Cloche'];
+
+function kick(t,{f0=150,f1=40,len=.35,type='sine',vol=1}={}){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type=type; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(f1,t+len*.6);
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+len+.05);
+}
+function noise(t,{len=.15,hp=1000,bp=null,vol=.6}={}){
+  const s=ctx.createBufferSource(); s.buffer=NOISE;
+  const f=ctx.createBiquadFilter(); f.type=bp?'bandpass':'highpass'; f.frequency.value=bp||hp;
+  const g=ctx.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t+len+.02);
+}
+function tone(t,freq,{len=.2,type='sine',vol=.5}={}){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+len+.02);
+}
+
+const PERCUSSIONS = {
+  electronic:{ name:'Électronique', icon:'🥁', sounds:[
+    t=>kick(t), t=>{noise(t,{len:.18,bp:1800,vol:.7});tone(t,200,{len:.1,type:'triangle',vol:.3});},
+    t=>noise(t,{len:.05,hp:7000,vol:.4}), t=>noise(t,{len:.3,hp:6000,vol:.4}),
+    t=>kick(t,{f0:300,f1:120,len:.25,vol:.7}), t=>kick(t,{f0:180,f1:70,len:.3,vol:.8}),
+    t=>{noise(t,{len:.04,bp:1200,vol:.6});noise(t+.015,{len:.04,bp:1200,vol:.6});noise(t+.03,{len:.12,bp:1200,vol:.6});},
+    t=>{tone(t,800,{len:.3,type:'square',vol:.2});tone(t,1200,{len:.3,type:'square',vol:.15});}
+  ]},
+  blocks:{ name:'Blocs', icon:'🧱', sounds:[
+    t=>kick(t,{f0:100,f1:50,len:.2,type:'triangle'}), t=>tone(t,900,{len:.06,type:'square',vol:.3}),
+    t=>tone(t,1600,{len:.04,type:'square',vol:.25}), t=>tone(t,1300,{len:.09,type:'square',vol:.25}),
+    t=>tone(t,600,{len:.08,type:'triangle'}), t=>tone(t,450,{len:.1,type:'triangle'}),
+    t=>noise(t,{len:.05,bp:2500,vol:.5}), t=>tone(t,2000,{len:.15,type:'sine',vol:.3})
+  ]},
+  kit:{ name:'Batterie', icon:'🪘', sounds:[
+    t=>kick(t,{f0:120,f1:45,len:.4}), t=>{noise(t,{len:.2,hp:2000,vol:.7});tone(t,180,{len:.1,type:'triangle',vol:.4});},
+    t=>noise(t,{len:.06,hp:8000,vol:.35}), t=>noise(t,{len:.5,hp:7000,vol:.35}),
+    t=>kick(t,{f0:260,f1:140,len:.3,vol:.8}), t=>kick(t,{f0:160,f1:80,len:.4,vol:.9}),
+    t=>noise(t,{len:.15,bp:1500,vol:.7}), t=>tone(t,3000,{len:.4,type:'triangle',vol:.15})
+  ]},
+  conga:{ name:'Congas', icon:'🪇', sounds:[
+    t=>kick(t,{f0:140,f1:80,len:.3}), t=>tone(t,380,{len:.15,type:'triangle',vol:.6}),
+    t=>tone(t,520,{len:.1,type:'triangle',vol:.5}), t=>tone(t,700,{len:.08,type:'triangle',vol:.4}),
+    t=>kick(t,{f0:300,f1:200,len:.2,vol:.6}), t=>kick(t,{f0:220,f1:150,len:.25,vol:.6}),
+    t=>noise(t,{len:.08,bp:2000,vol:.5}), t=>tone(t,1800,{len:.2,type:'sine',vol:.3})
+  ]},
+};
+
+/* =====================================================================
+   GAMMES & PARAMÈTRES
+   ===================================================================== */
+const SCALES = {
+  major:{name:'Majeure',steps:[0,2,4,5,7,9,11]},
+  minor:{name:'Mineure',steps:[0,2,3,5,7,8,10]},
+  pentatonic:{name:'Pentatonique',steps:[0,2,4,7,9]},
+  chromatic:{name:'Chromatique',steps:[0,1,2,3,4,5,6,7,8,9,10,11]},
+};
+const NOTE_NAMES=['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+
+const state = {
+  bars:2, beats:4, split:2, scale:'major', root:0, octaves:2, tempo:120,
+  instrument:'piano', percussion:'electronic',
+  melody:new Map(),   // clé "col,row" -> {col,row,len}
+  drums:new Set(),    // clé "col,row"
+  playing:false, playCol:-1,
+};
+
+const cols = () => state.bars*state.beats*state.split;
+const rows = () => {
+  const n = SCALES[state.scale].steps.length;
+  return n*state.octaves+1;
+};
+function rowFreq(row){ // row 0 = note la plus aiguë
+  const steps = SCALES[state.scale].steps, n = steps.length;
+  const idx = rows()-1-row;
+  const oct = Math.floor(idx/n), deg = idx%n;
+  const midi = 48 + state.root + oct*12 + steps[deg];
+  return 440*Math.pow(2,(midi-69)/12);
+}
+function rowColor(row){
+  const idx = rows()-1-row, n = SCALES[state.scale].steps.length;
+  const deg = idx%n;
+  return `hsl(${(deg/n)*300+200},65%,55%)`;
+}
+
+/* =====================================================================
+   INTERFACE : remplissage des sélecteurs
+   ===================================================================== */
+function fill(id, opts, cur, cb){
+  const s=document.getElementById(id); s.innerHTML='';
+  opts.forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;s.appendChild(o)});
+  s.value=cur; s.onchange=()=>cb(s.value);
+}
+function range(a,b){return Array.from({length:b-a+1},(_,i)=>a+i)}
+fill('bars', range(1,16).map(v=>[v,v]), state.bars, v=>{state.bars=+v;resize()});
+fill('beats', [2,3,4,5,6,7,8].map(v=>[v,v]), state.beats, v=>{state.beats=+v;resize()});
+fill('split', [[1,'1 (noires)'],[2,'2 (croches)'],[3,'3 (triolets)'],[4,'4 (doubles)']], state.split, v=>{state.split=+v;resize()});
+fill('scale', Object.entries(SCALES).map(([k,s])=>[k,s.name]), state.scale, v=>{state.scale=v;resize()});
+fill('root', NOTE_NAMES.map((n,i)=>[i,n]), state.root, v=>{state.root=+v;draw()});
+fill('octaves', [1,2,3,4,5].map(v=>[v,v]), state.octaves, v=>{state.octaves=+v;resize()});
+
+const tempo=document.getElementById('tempo');
+tempo.oninput=()=>{state.tempo=+tempo.value;document.getElementById('tempoVal').textContent=tempo.value};
+
+/* Boutons de cycle instrument / percussion (comme Song Maker) */
+function cycle(obj,cur){const k=Object.keys(obj);return k[(k.indexOf(cur)+1)%k.length]}
+function refreshInstrButtons(){
+  const i=INSTRUMENTS[state.instrument], p=PERCUSSIONS[state.percussion];
+  instrIco.textContent=i.icon; instrName.textContent=i.name;
+  percIco.textContent=p.icon; percName.textContent=p.name;
+}
+instrBtn.onclick=()=>{
+  state.instrument=cycle(INSTRUMENTS,state.instrument); refreshInstrButtons();
+  ctx.resume(); INSTRUMENTS[state.instrument].play(rowFreq(rows()>>1),ctx.currentTime,.4);
+};
+percBtn.onclick=()=>{
+  state.percussion=cycle(PERCUSSIONS,state.percussion); refreshInstrButtons();
+  ctx.resume(); PERCUSSIONS[state.percussion].sounds[0](ctx.currentTime);
+  PERCUSSIONS[state.percussion].sounds[1](ctx.currentTime+.25);
+};
+clearBtn.onclick=()=>{state.melody.clear();state.drums.clear();draw()};
+
+/* =====================================================================
+   DESSIN
+   ===================================================================== */
+const mc=document.getElementById('melodyCanvas'), dc=document.getElementById('drumCanvas');
+const mx=mc.getContext('2d'), dx=dc.getContext('2d');
+
+function setup(c){
+  const r=c.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  c.width=r.width*dpr; c.height=r.height*dpr;
+  c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
+  return {w:r.width,h:r.height};
+}
+function gridLines(g,w,h,nc,nr){
+  g.fillStyle='#e8eaed'; g.fillRect(0,0,w,h);
+  const cw=w/nc, ch=h/nr, per=state.split, bar=state.beats*state.split;
+  for(let c=0;c<=nc;c++){
+    g.strokeStyle = c%bar===0?'#80868b':(c%per===0?'#b6bbc0':'#d5d8dc');
+    g.lineWidth = c%bar===0?2:1;
+    g.beginPath(); g.moveTo(c*cw,0); g.lineTo(c*cw,h); g.stroke();
+  }
+  for(let r=0;r<=nr;r++){
+    g.strokeStyle='#d5d8dc'; g.lineWidth=1;
+    g.beginPath(); g.moveTo(0,r*ch); g.lineTo(w,r*ch); g.stroke();
+  }
+}
+function rr(g,x,y,w,h,r){g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h)}
+
+function draw(){
+  const nc=cols(), nr=rows();
+  let {w,h}=setup(mc);
+  gridLines(mx,w,h,nc,nr);
+  let cw=w/nc, ch=h/nr;
+  state.melody.forEach(n=>{
+    mx.fillStyle=rowColor(n.row);
+    rr(mx,n.col*cw+1,n.row*ch+1,n.len*cw-2,ch-2,4); mx.fill();
+  });
+  if(state.playCol>=0){mx.fillStyle='rgba(66,133,244,.18)';mx.fillRect(state.playCol*cw,0,cw,h);}
+
+  ({w,h}=setup(dc));
+  gridLines(dx,w,h,nc,8);
+  cw=w/nc; ch=h/8;
+  state.drums.forEach(k=>{
+    const [c,r]=k.split(',').map(Number);
+    dx.fillStyle='#5f6368'; dx.beginPath();
+    dx.arc(c*cw+cw/2,r*ch+ch/2,Math.min(cw,ch)/2-2,0,7); dx.fill();
+  });
+  if(state.playCol>=0){dx.fillStyle='rgba(66,133,244,.18)';dx.fillRect(state.playCol*cw,0,cw,h);}
+}
+function resize(){
+  // Supprime ce qui sort de la grille
+  const nc=cols(), nr=rows();
+  state.melody.forEach((n,k)=>{
+    if(n.col>=nc||n.row>=nr) state.melody.delete(k);
+    else if(n.col+n.len>nc) n.len=nc-n.col;
+  });
+  state.drums.forEach(k=>{const[c]=k.split(',').map(Number);if(c>=nc)state.drums.delete(k)});
+  draw();
+}
+addEventListener('resize',draw);
+
+/* =====================================================================
+   ÉDITION : clic = poser/retirer, glisser horizontalement = allonger
+   ===================================================================== */
+function pos(e,c,nc,nr){
+  const r=c.getBoundingClientRect();
+  return {col:Math.min(nc-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*nc))),
+          row:Math.min(nr-1,Math.max(0,Math.floor((e.clientY-r.top)/r.height*nr)))};
+}
+let drag=null;
+mc.addEventListener('pointerdown',e=>{
+  ctx.resume(); mc.setPointerCapture(e.pointerId);
+  const {col,row}=pos(e,mc,cols(),rows());
+  // note existante couvrant cette case ?
+  let hit=null;
+  state.melody.forEach(n=>{if(n.row===row&&col>=n.col&&col<n.col+n.len)hit=n});
+  if(hit){ state.melody.delete(hit.col+','+hit.row); drag=null; }
+  else{
+    const n={col,row,len:1}; state.melody.set(col+','+row,n); drag=n;
+    INSTRUMENTS[state.instrument].play(rowFreq(row),ctx.currentTime,.3);
+  }
+  draw();
+});
+mc.addEventListener('pointermove',e=>{
+  if(!drag) return;
+  const {col}=pos(e,mc,cols(),rows());
+  const len=Math.max(1,col-drag.col+1);
+  // empêche le chevauchement avec une note suivante de la même ligne
+  let max=cols()-drag.col;
+  state.melody.forEach(n=>{if(n!==drag&&n.row===drag.row&&n.col>drag.col)max=Math.min(max,n.col-drag.col)});
+  drag.len=Math.min(len,max); draw();
+});
+mc.addEventListener('pointerup',()=>drag=null);
+
+dc.addEventListener('pointerdown',e=>{
+  ctx.resume();
+  const {col,row}=pos(e,dc,cols(),8), k=col+','+row;
+  if(state.drums.has(k)) state.drums.delete(k);
+  else{ state.drums.add(k); PERCUSSIONS[state.percussion].sounds[row](ctx.currentTime); }
+  draw();
+});
+
+/* =====================================================================
+   LECTURE (planification précise avec l'horloge audio)
+   ===================================================================== */
+let nextTime=0, timer=null;
+const stepDur=()=>60/state.tempo/state.split;
+
+function scheduleCol(c,t){
+  state.melody.forEach(n=>{
+    if(n.col===c) INSTRUMENTS[state.instrument].play(rowFreq(n.row),t,n.len*stepDur());
+  });
+  state.drums.forEach(k=>{
+    const [cc,r]=k.split(',').map(Number);
+    if(cc===c) PERCUSSIONS[state.percussion].sounds[r](t);
+  });
+  const delay=Math.max(0,(t-ctx.currentTime)*1000);
+  setTimeout(()=>{if(state.playing){state.playCol=c;draw();}},delay);
+}
+function scheduler(){
+  while(nextTime<ctx.currentTime+.15){
+    state.next=(state.next+1)%cols();
+    scheduleCol(state.next,nextTime);
+    nextTime+=stepDur();
+  }
+}
+function play(){
+  ctx.resume(); state.playing=true; state.next=-1; nextTime=ctx.currentTime+.05;
+  timer=setInterval(scheduler,25); playBtn.textContent='⏸';
+}
+function stop(){
+  state.playing=false; clearInterval(timer); state.playCol=-1; playBtn.textContent='▶'; draw();
+}
+playBtn.onclick=()=>state.playing?stop():play();
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();playBtn.click();}});
+
+refreshInstrButtons(); draw();
+</script>
+</body>
+</html>
